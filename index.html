@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#d7261e">
-<title>EMS 保背計畫 團隊版</title>
+<title>EMS 保背計畫 課表</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -53,17 +53,26 @@ nav.tabs a{flex:1;text-align:center;padding:10px 0;color:var(--mut);text-decorat
 nav.tabs a[aria-current]{color:var(--red);box-shadow:inset 0 3px var(--red)}
 .empty{padding:30px 0;text-align:center;color:var(--mut)}
 #toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+.banner{border:2px solid var(--blue);border-radius:10px;padding:12px 14px;margin:14px 0 4px;background:var(--soft)}
+.banner b{font-size:17px}.banner .ans{margin-top:10px}
+.banner.n{border-color:var(--red)}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:3px solid var(--ink);margin:14px 0 6px}
+.stat div{padding:8px 6px 10px 0;border-bottom:1px solid var(--line)}.stat b{display:block;font:800 26px/1.1 Archivo,sans-serif}.stat span{font-size:13px;color:var(--mut)}
+.t-rec{color:var(--red)}
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>EMS 保背計畫 團隊版</h1><p id="who">讀取中…</p></div></header>
+<header><div class="wrap"><h1>EMS 保背計畫 課表</h1><p id="who">台灣醫療救護學會・保背計畫講師團隊</p></div></header>
 <main class="wrap">
+<div id="banner"></div>
 <section id="v-list">
-<div class="seg" role="group" aria-label="篩選"><button data-f="mine" aria-pressed="true">我的</button><button data-f="up" aria-pressed="false">即將開課</button><button data-f="done" aria-pressed="false">已完成</button></div>
-<div id="list"></div>
+<div class="seg" role="group" aria-label="篩選"><button data-f="up" aria-pressed="true">即將開課</button><button data-f="done" aria-pressed="false">已完成</button></div>
+<div id="list"><p class="empty">讀取中…</p></div>
+<p class="hint">要回覆能不能出勤，請點學會寄給你的邀請信裡的「可以／不行」連結。</p>
 </section>
 <section id="v-map" hidden>
-<h2>辦課地圖</h2>
+<h2>辦課統計</h2>
+<div class="stat" id="stat"></div>
 <div class="natl" id="natl"></div>
 <div id="mapfig"><svg id="map" viewBox="0 0 420 600" role="img" aria-label="各縣市受訓比例地圖"></svg><div id="tip" hidden></div></div>
 <p class="hint">顏色越深代表該縣市消防人員受訓比例越高。點縣市看場次與人數。</p>
@@ -71,71 +80,63 @@ nav.tabs a[aria-current]{color:var(--red);box-shadow:inset 0 3px var(--red)}
 <p class="hint" id="src"></p>
 </section>
 </main>
-<nav class="tabs"><a href="#list" aria-current="page">課表</a><a href="#map">辦課地圖</a></nav>
+<nav class="tabs"><a href="#list" aria-current="page">課表</a><a href="#map">統計與地圖</a></nav>
 <div id="toast" role="status"></div>
 <script src="config.js"></script>
 <script>
 const API=(window.TEAM_CONFIG||{}).api||'';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)};
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2600)};
 const pd=s=>{const[a,b,c]=String(s||'').split('-').map(Number);return new Date(a,(b||1)-1,c||1)};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const diff=(a,b)=>Math.round((pd(a)-pd(b))/864e5);
 const md=s=>{const d=pd(s);return(d.getMonth()+1)+'/'+d.getDate()};
 const wk=s=>'日一二三四五六'[pd(s).getDay()];
 const pct=v=>v==null?'—':(v>0&&v*100<0.1?'<0.1':(v*100).toFixed(v*100<10?1:0))+'%';
+let D=null,filt='up',open=new Set(),GEO=null,RP=null,LAST=null;
 
-// personal link: #k=TOKEN → remember on this device, then clean the URL
-let K=localStorage.getItem('tsp_k')||'';
-let D=null,filt='mine',open=new Set(),GEO=null;
-function takeK(){const hk=location.hash.match(/k=([a-z0-9]{10,})/i);if(!hk)return false;K=hk[1];localStorage.setItem('tsp_k',K);history.replaceState(null,'',location.pathname+'#list');filt='mine';open.clear();return true}
+// 邀請信的連結：#r=課程&v=1或0&k=回覆代碼 → 記錄回覆，網址清乾淨，代碼不留在這台裝置
+function takeReply(){const h=location.hash;const k=h.match(/[#&]k=([a-z0-9]{10,})/i),r=h.match(/[#&]r=([^&]+)/),v=h.match(/[#&]v=([01])/);
+  if(!k)return false;history.replaceState(null,'',location.pathname+'#list');
+  RP=r&&v?{k:k[1],sid:decodeURIComponent(r[1]),v:v[1]==='1'?'可':'不可'}:null;return true}
 
 async function load(){
-  if(!API){$('who').textContent='尚未設定資料來源';return}
-  if(!K){$('who').textContent='請用學會傳給你的個人連結開啟';$('list').innerHTML='<p class="empty">這個網頁需要個人連結才能使用。<br>請向學會行政索取。</p>';return}
-  try{const r=await fetch(API+'?k='+encodeURIComponent(K));const j=await r.json();
-    if(!j.ok){$('who').textContent=j.error==='bad_link'?'連結已失效，請向學會行政索取新連結':'讀取失敗';if(j.error==='bad_link'){localStorage.removeItem('tsp_k');$('list').innerHTML='<p class="empty">連結已失效。</p>'}return}
-    D=j;render()}catch{$('who').textContent='網路連線失敗，請稍後再試'}
+  if(!API){$('list').innerHTML='<p class="empty">尚未設定資料來源</p>';return}
+  try{const r=await fetch(API+'?a=public');const j=await r.json();if(!j.ok)throw 0;D=j;render()}
+  catch{$('list').innerHTML='<p class="empty">網路連線失敗，請稍後再試</p>'}
 }
-async function post(body){
-  const r=await fetch(API,{method:'POST',body:JSON.stringify({k:K,...body})});const j=await r.json();
-  if(!j.ok)throw new Error(j.error);D=j;render();
+async function reply(p){
+  $('banner').innerHTML='<div class="banner">回覆送出中…</div>';
+  try{const r=await fetch(API,{method:'POST',body:JSON.stringify({a:'avail',k:p.k,sid:p.sid,v:p.v})});const j=await r.json();
+    if(!j.ok){$('banner').innerHTML=`<div class="banner n">${j.error==='closed'?'這堂課已經結束或取消，不用回覆了。':j.error==='bad_link'?'這個連結已失效，請聯絡學會。':j.error==='no_session'?'找不到這堂課，可能已經取消。':'回覆失敗，請再點一次信裡的連結。'}</div>`;return}
+    D=j;LAST=p;const x=j.reply;open.add(x.sid);filt='up';render();
+    $('banner').innerHTML=`<div class="banner${x.v==='可'?'':' n'}">${esc(x.name)} 您好，已記錄您的回覆：<br><b>${esc(x.title)} ${md(x.date)}（週${wk(x.date)}）・${x.v==='可'?'可以':'不行'}</b><div class="ans"><button class="${x.v==='可'?'n':'y'}" data-change="${x.v==='可'?'不可':'可'}">改成「${x.v==='可'?'不行':'可以'}」</button></div></div>`;
+  }catch{$('banner').innerHTML='<div class="banner n">網路連線失敗，請再點一次信裡的連結。</div>'}
 }
 function render(){
-  const upd=D.at?new Date(D.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
-  $('who').textContent=`${D.me.name}（${D.me.role==='admin'?'行政':'講師'}）${upd?'・課表更新於 '+upd:''}`;
-  if(D.me.role==='admin'&&filt==='mine')filt='up';
-  document.querySelector('[data-f=mine]').hidden=D.me.role==='admin';
   document.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===filt));
-  renderList();renderMap();
+  renderList();renderStat();renderMap();
 }
 function renderList(){
-  const t=today();
-  let L=D.sessions.slice();
-  if(filt==='mine')L=L.filter(s=>s.status!=='已完成'&&s.date>=t&&(s.mine||s.myAvail!=='不可'));
-  if(filt==='up')L=L.filter(s=>s.status!=='已完成'&&s.date>=t);
-  if(filt==='done')L=L.filter(s=>s.status==='已完成'||s.date<t).reverse();
-  else L.sort((a,b)=>a.date<b.date?-1:1);
-  if(filt==='mine'&&!L.length){$('list').innerHTML='<p class="empty">目前沒有你的課，也沒有需要回覆的邀請。</p>';return}
+  const t=today();let L=D.sessions.slice();
+  if(filt==='up')L=L.filter(s=>s.status!=='已完成'&&s.date>=t).sort((a,b)=>a.date<b.date?-1:1);
+  else L=L.filter(s=>s.status==='已完成'||s.date<t).sort((a,b)=>a.date<b.date?1:-1);
   $('list').innerHTML=L.map(s=>{
     const dd=diff(s.date,t),past=s.status==='已完成'||dd<0;
-    const left=s.todo.filter(k=>!k.done).length;
-    const tags=[s.mine?'<span class="tag t-me">我有排課</span>':'',D.me.role==='inst'&&!past&&!s.myAvail?'<span class="tag t-ask">請回覆意願</span>':'',s.myAvail?`<span class="tag ${s.myAvail==='可'?'t-ok':'t-mut'}">我回覆：${esc(s.myAvail)}</span>`:'',!past&&s.canTask&&left?`<span class="tag t-mut">待辦 ${left}</span>`:'',past?'<span class="tag t-mut">已完成</span>':''].join('');
-    return `<details class="card" data-id="${esc(s.id)}"${open.has(s.id)?' open':''}><summary><div class="dt">${md(s.date)}<small>週${wk(s.date)}${past?'':'・'+(dd===0?'今天':dd+' 天後')}</small></div><div class="ti"><b>${esc(s.title)}</b><span>${esc(s.ver)}・${esc(s.size)} 人・${esc(s.place||'地點待定')}</span><div class="tags">${tags}</div></div></summary><div class="body">
-      <dl class="kv"><dt>時間</dt><dd>${esc(s.date)}（週${wk(s.date)}）${esc(s.time||'')}</dd><dt>地點</dt><dd>${esc(s.place||'待定')}</dd><dt>講師</dt><dd>${s.staff.length?s.staff.map(x=>(x.me?'<b>':'')+esc(x.name)+(x.role?'（'+esc(x.role)+'）':'')+(x.me?'</b>':'')).join('、'):'尚未排定'}${s.need?`<span class="hint">（需 ${esc(s.need)} 位）</span>`:''}</dd>${!past?`<dt>意願</dt><dd>${s.yes} 位可以・${s.no} 位不行</dd>`:''}</dl>
-      ${D.me.role==='inst'&&!past?`<h3>你這天可以來嗎？</h3><div class="ans"><button class="y" data-av="可" aria-pressed="${s.myAvail==='可'}">可以</button><button class="n" data-av="不可" aria-pressed="${s.myAvail==='不可'}">不行</button></div>`:''}
-      ${s.canTask&&s.todo.length?`<h3>籌備待辦</h3><ul class="todo">${s.todo.map(k=>{const d=diff(k.due,t);return`<li><label><input type="checkbox" data-task="${esc(k.k)}"${k.done?' checked':''}><span>${esc(k.t)}</span><span class="due${!k.done&&d<0?' late':''}">${md(k.due)}${!k.done&&d<0?' 逾期':''}</span></label></li>`}).join('')}</ul>`:''}
-    </div></details>`}).join('')||'<p class="empty">沒有符合的梯次。</p>';
+    const tag=past?'<span class="tag t-mut">已完成</span>':s.status==='已排定'?'<span class="tag t-ok">講師已排定</span>':`<span class="tag ${s.yes>=s.need?'t-ok':'t-rec'}">招募講師中・${s.yes}/${s.need} 位</span>`;
+    return `<details class="card" data-id="${esc(s.id)}"${open.has(s.id)?' open':''}><summary><div class="dt">${md(s.date)}<small>週${wk(s.date)}${past?'':'・'+(dd===0?'今天':dd+' 天後')}</small></div><div class="ti"><b>${esc(s.title)}</b><span>${esc(s.time||'')} ${esc(s.place||'地點待定')}</span><div class="tags">${tag}</div></div></summary><div class="body">
+      <dl class="kv"><dt>時間</dt><dd>${esc(s.date)}（週${wk(s.date)}）${esc(s.time||'')}</dd><dt>地點</dt><dd>${esc(s.place||'待定')}</dd><dt>課程</dt><dd>${esc(s.ver)}・約 ${esc(s.size)} 人</dd><dt>講師</dt><dd>${s.staff.length?s.staff.map(esc).join('、'):`尚未排定（需要 ${esc(s.need)} 位，已有 ${esc(s.yes)} 位可以）`}</dd></dl>
+    </div></details>`}).join('')||`<p class="empty">${filt==='up'?'目前沒有即將開課的課程。':'還沒有已完成的課程。'}</p>`;
+}
+function renderStat(){
+  const y=String(new Date().getFullYear()),done=D.sessions.filter(s=>s.status==='已完成'),up=D.sessions.filter(s=>s.status!=='已完成'&&s.date>=today());
+  $('stat').innerHTML=`<div><b>${done.filter(s=>s.date.startsWith(y)).length}</b><span>${y} 年已完成場次</span></div><div><b>${done.length}</b><span>累計已完成場次</span></div><div><b>${up.length}</b><span>即將開課</span></div>`;
 }
 document.addEventListener('toggle',e=>{const d=e.target.closest?.('details.card');if(d)d.open?open.add(d.dataset.id):open.delete(d.dataset.id)},true);
-document.addEventListener('click',async e=>{
+document.addEventListener('click',e=>{
   const f=e.target.closest('[data-f]');if(f){filt=f.dataset.f;render();return}
-  const a=e.target.closest('[data-av]');if(a){const sid=a.closest('.card').dataset.id;a.parentNode.querySelectorAll('button').forEach(b=>b.disabled=true);try{await post({type:'avail',sid,v:a.dataset.av});toast('已回覆，謝謝！')}catch{toast('送出失敗，請再試一次');renderList()}}
-});
-document.addEventListener('change',async e=>{
-  const c=e.target.closest('[data-task]');if(!c)return;const sid=c.closest('.card').dataset.id;c.disabled=true;
-  try{await post({type:'task',sid,key:c.dataset.task,done:c.checked});toast(c.checked?'已勾選':'已取消勾選')}catch{toast('送出失敗，請再試一次');c.checked=!c.checked;c.disabled=false}
+  const c=e.target.closest('[data-change]');if(c&&LAST){c.disabled=true;reply({...LAST,v:c.dataset.change})}
 });
 
 // map
@@ -161,8 +162,11 @@ $('map').addEventListener('click',e=>{const p=e.target.closest('.cty'),tip=$('ti
   tip.hidden=false;const r=$('mapfig').getBoundingClientRect();let px=e.clientX-r.left+10,py=e.clientY-r.top-20;if(px+tip.offsetWidth>r.width)px=e.clientX-r.left-tip.offsetWidth-10;tip.style.left=Math.max(4,px)+'px';tip.style.top=Math.max(4,py)+'px'});
 
 function route(){const v=location.hash==='#map'?'map':'list';$('v-list').hidden=v!=='list';$('v-map').hidden=v!=='map';document.querySelectorAll('nav.tabs a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
-addEventListener('hashchange',()=>{if(takeK())load();route()});takeK();route();load();
+addEventListener('hashchange',()=>{if(takeReply()&&RP){const p=RP;RP=null;reply(p)}route()});
+takeReply();route();
+(async()=>{if(RP){const p=RP;RP=null;await reply(p)}else await load()})();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D)load()});
+try{localStorage.removeItem('tsp_k')}catch{}
 </script>
 </body>
 </html>
