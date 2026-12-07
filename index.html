@@ -56,6 +56,7 @@ nav.tabs a[aria-current]{color:var(--red);box-shadow:inset 0 3px var(--red)}
 .banner{border:2px solid var(--blue);border-radius:10px;padding:12px 14px;margin:14px 0 4px;background:var(--soft)}
 .banner b{font-size:17px}.banner .ans{margin-top:10px}
 .banner.n{border-color:var(--red)}
+.banner .st{margin-top:8px;font-size:15px}
 .stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:3px solid var(--ink);margin:14px 0 6px}
 .stat div{padding:8px 6px 10px 0;border-bottom:1px solid var(--line)}.stat b{display:block;font:800 26px/1.1 Archivo,sans-serif}.stat span{font-size:13px;color:var(--mut)}
 .t-rec{color:var(--red)}
@@ -106,12 +107,19 @@ async function load(){
   try{const r=await fetch(API+'?a=public');const j=await r.json();if(!j.ok)throw 0;D=j;render()}
   catch{$('list').innerHTML='<p class="empty">網路連線失敗，請稍後再試</p>'}
 }
+const STATE={
+  staff:'✅ 您已排定出勤這堂課，出勤確認信已寄出。',
+  notneeded:'這堂課的講師已經排定額滿，<b>這次不用出勤</b>，謝謝您！我們也寄了一封信給您。',
+  full:'目前回覆「可以」的人數已經額滿，您先列為備取。負責人排定名單後，會寄信告訴您要不要出勤。',
+  wait:'負責人排定名單後，會寄信告訴您：「出勤確認」或「這次不用出勤」。',
+  drop:'您原本已排定出勤，已通知負責人調整名單。'
+};
 async function reply(p){
   $('banner').innerHTML='<div class="banner">回覆送出中…</div>';
   try{const r=await fetch(API,{method:'POST',body:JSON.stringify({a:'avail',k:p.k,sid:p.sid,v:p.v})});const j=await r.json();
     if(!j.ok){$('banner').innerHTML=`<div class="banner n">${j.error==='closed'?'這堂課已經結束或取消，不用回覆了。':j.error==='bad_link'?'這個連結已失效，請聯絡學會。':j.error==='no_session'?'找不到這堂課，可能已經取消。':'回覆失敗，請再點一次信裡的連結。'}</div>`;return}
     D=j;LAST=p;const x=j.reply;open.add(x.sid);filt='up';render();
-    $('banner').innerHTML=`<div class="banner${x.v==='可'?'':' n'}">${esc(x.name)} 您好，已記錄您的回覆：<br><b>${esc(x.title)} ${md(x.date)}（週${wk(x.date)}）・${x.v==='可'?'可以':'不行'}</b><div class="ans"><button class="${x.v==='可'?'n':'y'}" data-change="${x.v==='可'?'不可':'可'}">改成「${x.v==='可'?'不行':'可以'}」</button></div></div>`;
+    $('banner').innerHTML=`<div class="banner${x.v==='可'?'':' n'}">${esc(x.name)} 您好，已記錄您的回覆：<br><b>${esc(x.title)} ${md(x.date)}（週${wk(x.date)}）・${x.v==='可'?'可以':'不行'}</b>${STATE[x.state]?`<div class="st">${STATE[x.state]}</div>`:''}<div class="ans"><button class="${x.v==='可'?'n':'y'}" data-change="${x.v==='可'?'不可':'可'}">改成「${x.v==='可'?'不行':'可以'}」</button></div></div>`;
   }catch{$('banner').innerHTML='<div class="banner n">網路連線失敗，請再點一次信裡的連結。</div>'}
 }
 function render(){
